@@ -42,7 +42,7 @@ func New(cfg *config.Config, db *gorm.DB, mail *mailer.Mailer) (*gin.Engine, err
 	authH := handlers.NewAuthHandler(db, jwtCfg, cfg.OTPTTLSeconds, mail, isProd)
 	orderH := handlers.NewOrderHandler(db)
 	adminAuthH := handlers.NewAdminAuthHandler(db, jwtCfg, cfg.OTPTTLSeconds, mail, isProd)
-	adminOrderH := handlers.NewAdminOrderHandler(db)
+	adminOrderH := handlers.NewAdminOrderHandler(db, mail)
 	adminStaffH := handlers.NewAdminStaffHandler(db)
 	adminMenuH := handlers.NewAdminMenuHandler(db)
 	adminTableH := handlers.NewAdminTableHandler(db)

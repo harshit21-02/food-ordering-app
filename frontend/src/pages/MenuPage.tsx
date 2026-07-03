@@ -1,4 +1,3 @@
-import { load } from '@cashfreepayments/cashfree-js'
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api, assetUrl, type ContextResponse, type MenuItem, type Order } from '../lib/api'
@@ -404,30 +403,13 @@ function PayModal({
   code: string
   onCounter: () => void
 }) {
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const subtotal = amount / (1 + GST_RATE)
   const gst = amount - subtotal
-
-  async function payCashfree() {
-    setLoading(true)
-    setError(null)
-    try {
-      const returnUrl = window.location.origin + window.location.pathname + '?paid=1'
-      const { payment_session_id } = await api.createPaymentSession(code, returnUrl)
-      const cfMode = (import.meta.env.VITE_CASHFREE_ENV ?? 'sandbox') as 'sandbox' | 'production'
-      const cashfree = await load({ mode: cfMode })
-      cashfree.checkout({ paymentSessionId: payment_session_id, redirectTarget: '_self' })
-    } catch (e: any) {
-      setError(e.message ?? 'Could not start payment')
-      setLoading(false)
-    }
-  }
 
   return (
     <div className="modal-backdrop">
       <div className="modal">
-        <h3>How would you like to pay?</h3>
+        <h3>Please pay at the counter</h3>
         <p className="muted">Order <strong>#{code}</strong> is with the kitchen.</p>
         <div className="pay-breakdown">
           <div className="pb-row">
@@ -443,12 +425,11 @@ function PayModal({
             <span>₹{amount.toFixed(2)}</span>
           </div>
         </div>
-        {error && <div className="error-text">{error}</div>}
-        <button className="btn-upi" onClick={payCashfree} disabled={loading}>
-          {loading ? 'Opening payment…' : `Pay ₹${amount.toFixed(2)} online`}
-        </button>
-        <button className="btn-secondary" style={{ width: '100%', marginTop: 8, color: 'var(--muted-2)', borderColor: 'var(--border)' }} onClick={onCounter}>
-          Pay at counter
+        <p className="muted" style={{ marginTop: 12 }}>
+          A receipt will be emailed to you once the counter marks your order as paid.
+        </p>
+        <button className="btn-upi" onClick={onCounter}>
+          Got it
         </button>
       </div>
     </div>
