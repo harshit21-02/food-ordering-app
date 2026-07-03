@@ -2,22 +2,27 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/harshit/food-ordering-app/internal/mailer"
 	"github.com/harshit/food-ordering-app/internal/models"
 )
 
 type AdminOrderHandler struct {
-	DB *gorm.DB
+	DB   *gorm.DB
+	Mail *mailer.Mailer
 }
 
-func NewAdminOrderHandler(db *gorm.DB) *AdminOrderHandler {
-	return &AdminOrderHandler{DB: db}
+func NewAdminOrderHandler(db *gorm.DB, mail *mailer.Mailer) *AdminOrderHandler {
+	return &AdminOrderHandler{DB: db, Mail: mail}
 }
 
 // adminOrderView is what the dashboard renders per order.
@@ -284,7 +289,74 @@ func (h *AdminOrderHandler) Complete(c *gin.Context) {
 		RespondError(c, http.StatusInternalServerError, "db_error", err.Error())
 		return
 	}
+
+	// Email the itemised bill to the customer. Fire-and-forget: a mail failure
+	// must never fail the completion (payment is already recorded).
+	go h.sendBillEmail(view, body.Method)
+
 	c.JSON(http.StatusOK, view)
+}
+
+// sendBillEmail delivers an itemised receipt to the order's customer once the
+// order is completed and paid. No-op if SMTP is disabled or no email is on file.
+func (h *AdminOrderHandler) sendBillEmail(view adminOrderView, method string) {
+	if h.Mail == nil || !h.Mail.Enabled() {
+		return
+	}
+	if view.CustomerEmail == nil || *view.CustomerEmail == "" {
+		return
+	}
+
+	orgName := "Tealogy Cafe"
+	var org models.Organisation
+	if err := h.DB.First(&org, view.OrgID).Error; err == nil && org.Name != "" {
+		orgName = org.Name
+	}
+
+	subtotal := view.TotalAmount
+	gst := subtotal * gstRate
+	total := subtotal + gst
+
+	methodLabel := strings.ToUpper(method)
+	switch method {
+	case "cash":
+		methodLabel = "Cash"
+	case "card":
+		methodLabel = "Card"
+	case "upi":
+		methodLabel = "UPI"
+	case "online":
+		methodLabel = "Online"
+	}
+
+	tableName := view.TableCode
+	if view.TableLabel != nil && *view.TableLabel != "" {
+		tableName = *view.TableLabel
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "Thank you for dining at %s!\n\n", orgName)
+	fmt.Fprintf(&b, "Here is your bill for order #%s.\n", view.PublicCode)
+	fmt.Fprintf(&b, "Table: %s\n", tableName)
+	if view.CompletedAt != nil {
+		fmt.Fprintf(&b, "Date: %s\n", view.CompletedAt.Format("02 Jan 2006, 3:04 PM"))
+	}
+	b.WriteString("\n--------------------------------\n")
+	for _, it := range view.Items {
+		fmt.Fprintf(&b, "%d x %s — ₹%.2f\n", it.Quantity, it.ItemName, it.UnitPrice*float64(it.Quantity))
+	}
+	b.WriteString("--------------------------------\n")
+	fmt.Fprintf(&b, "Subtotal:  ₹%.2f\n", subtotal)
+	fmt.Fprintf(&b, "GST (5%%):  ₹%.2f\n", gst)
+	fmt.Fprintf(&b, "Total:     ₹%.2f\n", total)
+	b.WriteString("--------------------------------\n\n")
+	fmt.Fprintf(&b, "Payment: %s (Paid)\n\n", methodLabel)
+	b.WriteString("We hope to see you again soon!\n")
+
+	subject := fmt.Sprintf("Your bill from %s — Order #%s", orgName, view.PublicCode)
+	if err := h.Mail.Send(*view.CustomerEmail, subject, b.String()); err != nil {
+		log.Printf("bill email to %s failed: %v", *view.CustomerEmail, err)
+	}
 }
 
 // ----- GET /admin/orders/:public_code ---------------------------------------
